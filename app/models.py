@@ -1,3 +1,5 @@
+from uuid import UUID, uuid4
+
 from sqlalchemy import ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -56,6 +58,8 @@ class Product(Base):
         primary_key=True,
         index=True,
     )
+
+    public_id: Mapped[UUID] = mapped_column(default=uuid4, unique=True, index=True)
 
     catalog_id: Mapped[int] = mapped_column(
         ForeignKey("catalogs.id"),
