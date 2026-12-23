@@ -1,6 +1,8 @@
-from uuid import UUID
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
+
+ProductCode = Annotated[str, StringConstraints(pattern=r"^PI[0-9]{8}$")]
 
 
 class ProductRequest(BaseModel):
@@ -20,4 +22,4 @@ class ProductRequest(BaseModel):
 
 class ProductResponse(ProductRequest):
     # El cliente sigue usando "id", pero nunca recibe la clave primaria.
-    id: UUID = Field(validation_alias="public_id")
+    id: ProductCode = Field(validation_alias="public_id")
