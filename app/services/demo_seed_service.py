@@ -169,7 +169,7 @@ def _ensure_demo_image(
     upload_dir: Path,
     db: Session,
 ) -> None:
-    filename = f"demo-product-{product.id}.svg"
+    filename = f"demo-product-{product.public_id}.svg"
     upload_dir.mkdir(parents=True, exist_ok=True)
     (upload_dir / filename).write_text(
         _demo_image_svg(definition),

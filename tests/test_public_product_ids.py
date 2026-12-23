@@ -68,44 +68,26 @@ def test_product_crud_uses_only_public_ids(client, isolated_db):
     assert client.get("/api/products/1").json() == [second]
 
 
-def test_existing_and_new_images_do_not_disclose_product_id(client, isolated_db):
-    with isolated_db() as db:
-        product = models.Product(
-            id=98765, catalog_id=1, category_id=1, name="Taza", price=1, quantity=1
-        )
-        db.add(product)
-        db.flush()
-        public_id = product.public_id
-        db.add(models.ProductImage(product_id=product.id, filename="98765_1.png"))
-        db.commit()
-    path = main.settings.product_upload_dir / "98765_1.png"
-    path.write_bytes(b"legacy")
-    endpoint = f"/api/products/{public_id}/images"
-    image = client.get(endpoint).json()[0]
-    assert "filename" not in image
-    assert image["url"] == f"{endpoint}/{image['id']}"
-    assert client.get(image["url"]).content == b"legacy"
-    other = client.post(
-        "/api/products",
-        json={
-            "catalog_id": 1,
-            "category_id": 1,
-            "name": "Otra taza",
-            "price": 2,
-            "quantity": 1,
-        },
-    ).json()
-    assert client.get(image["url"].replace(public_id, other["id"])).status_code == 404
-    assert client.get("/uploads/products/98765_1.png").status_code == 404
-    assert client.get("/api/products/98765/images").status_code == 422
-
+def test_product_images_use_opaque_static_urls(client):
+    data = {
+        "catalog_id": 1,
+        "category_id": 1,
+        "name": "Taza",
+        "price": 1,
+        "quantity": 1,
+    }
+    product = client.post("/api/products", json=data).json()
+    endpoint = f"/api/products/{product['id']}/images"
     upload = client.post(
         endpoint, files={"file": ("photo.png", b"new", "image/png")}
     ).json()
-    assert upload["product_id"] == public_id
-    assert "filename" not in upload
-    assert client.get(upload["url"]).content == b"new"
-    assert client.delete(f"/api/products/{public_id}").status_code == 200
+    assert upload["product_id"] == product["id"]
+    assert re.fullmatch(r"/uploads/products/[0-9a-f]{32}\.png", upload["url"])
+    assert client.get(endpoint).json()[0]["url"] == upload["url"]
+    assert client.get("/api/products/12345/images").status_code == 422
+    path = main.settings.uploads_dir / upload["url"].removeprefix("/uploads/")
+    assert path.read_bytes() == b"new"
+    assert client.delete(f"/api/products/{product['id']}").status_code == 200
     assert not path.exists()
 
 

@@ -1,4 +1,3 @@
-from pathlib import Path
 from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile
@@ -7,7 +6,7 @@ from sqlalchemy.orm import Session
 from .. import models
 from ..core.config import settings
 
-ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+IMAGE_EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 MAX_IMAGE_SIZE = 2 * 1024 * 1024
 MAX_IMAGES_PER_PRODUCT = 5
 
@@ -32,14 +31,14 @@ async def save_product_image(
         raise HTTPException(
             status_code=400, detail="El producto permite máximo 5 imágenes"
         )
-    if file.content_type not in ALLOWED_IMAGE_TYPES:
+    extension = IMAGE_EXTENSIONS.get(file.content_type)
+    if not extension:
         raise HTTPException(status_code=400, detail="Formato de imagen no permitido")
 
     contents = await file.read()
     if len(contents) > MAX_IMAGE_SIZE:
         raise HTTPException(status_code=400, detail="La imagen no puede superar 2 MB")
 
-    extension = Path(file.filename or "").suffix.lower()
     filename = f"{uuid4().hex}{extension}"
     settings.product_upload_dir.mkdir(parents=True, exist_ok=True)
     (settings.product_upload_dir / filename).write_bytes(contents)
@@ -66,28 +65,11 @@ def delete_product_image(image_id: int, db: Session) -> None:
     db.commit()
 
 
-def _images_for_product(product_id: str, db: Session):
+def get_product_images(product_id: str, db: Session) -> list[models.ProductImage]:
     return (
         db.query(models.ProductImage)
         .join(models.Product)
         .filter(models.Product.public_id == product_id)
+        .order_by(models.ProductImage.position)
+        .all()
     )
-
-
-def get_product_images(product_id: str, db: Session) -> list[models.ProductImage]:
-    return (
-        _images_for_product(product_id, db).order_by(models.ProductImage.position).all()
-    )
-
-
-def get_image_path(product_id: str, image_id: int, db: Session) -> Path:
-    image = (
-        _images_for_product(product_id, db)
-        .filter(models.ProductImage.id == image_id)
-        .first()
-    )
-    if image:
-        path = settings.product_upload_dir / image.filename
-        if path.is_file():
-            return path
-    raise HTTPException(status_code=404, detail="Imagen no encontrada")
