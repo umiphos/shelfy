@@ -1,5 +1,5 @@
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session
@@ -66,7 +66,7 @@ def delete_product_image(image_id: int, db: Session) -> None:
     db.commit()
 
 
-def _images_for_product(product_id: UUID, db: Session):
+def _images_for_product(product_id: str, db: Session):
     return (
         db.query(models.ProductImage)
         .join(models.Product)
@@ -74,13 +74,13 @@ def _images_for_product(product_id: UUID, db: Session):
     )
 
 
-def get_product_images(product_id: UUID, db: Session) -> list[models.ProductImage]:
+def get_product_images(product_id: str, db: Session) -> list[models.ProductImage]:
     return (
         _images_for_product(product_id, db).order_by(models.ProductImage.position).all()
     )
 
 
-def get_image_path(product_id: UUID, image_id: int, db: Session) -> Path:
+def get_image_path(product_id: str, image_id: int, db: Session) -> Path:
     image = (
         _images_for_product(product_id, db)
         .filter(models.ProductImage.id == image_id)

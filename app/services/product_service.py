@@ -1,6 +1,5 @@
-from uuid import UUID
-
 from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import models
@@ -36,7 +35,30 @@ def get_products(catalog_id: int, db: Session) -> list[models.Product]:
     )
 
 
-def get_product(product_id: UUID, db: Session) -> models.Product:
+def _public_products(slug: str, db: Session):
+    return (
+        db.query(models.Product)
+        .join(models.Catalog)
+        .filter(models.Catalog.slug == slug, models.Product.status != "hidden")
+    )
+
+
+def get_public_products(slug: str, db: Session) -> list[models.Product]:
+    return _public_products(slug, db).all()
+
+
+def get_public_product(slug: str, product_id: str, db: Session) -> models.Product:
+    product = (
+        _public_products(slug, db)
+        .filter(models.Product.public_id == product_id)
+        .first()
+    )
+    if not product:
+        raise HTTPException(status_code=404, detail="Producto no encontrado")
+    return product
+
+
+def get_product(product_id: str, db: Session) -> models.Product:
     product = (
         db.query(models.Product).filter(models.Product.public_id == product_id).first()
     )
@@ -53,16 +75,28 @@ def create_product(data: ProductRequest, db: Session) -> models.Product:
     ):
         raise HTTPException(status_code=404, detail="Catálogo no encontrado")
     _validate_product(data, db)
-    product = models.Product(**data.model_dump())
-    product.name = product.name.strip()
-    db.add(product)
-    db.commit()
-    db.refresh(product)
-    return product
+    for _ in range(5):
+        code = models.generate_product_code()
+        product = models.Product(public_id=code, **data.model_dump())
+        product.name = product.name.strip()
+        db.add(product)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            # Solo reintentar si otro producto ya tiene este código.
+            if not db.query(models.Product.id).filter_by(public_id=code).first():
+                raise
+            continue
+        db.refresh(product)
+        return product
+    raise HTTPException(
+        status_code=503, detail="No se pudo asignar un código de producto"
+    )
 
 
 def update_product(
-    product_id: UUID, data: ProductRequest, db: Session
+    product_id: str, data: ProductRequest, db: Session
 ) -> models.Product:
     product = get_product(product_id, db)
     _validate_product(data, db)
@@ -74,7 +108,7 @@ def update_product(
     return product
 
 
-def delete_product(product_id: UUID, db: Session) -> None:
+def delete_product(product_id: str, db: Session) -> None:
     product = get_product(product_id, db)
     images = (
         db.query(models.ProductImage)

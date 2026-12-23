@@ -1,4 +1,4 @@
-from uuid import UUID, uuid4
+from secrets import randbelow
 
 from sqlalchemy import ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
@@ -51,6 +51,10 @@ class Catalog(Base):
     )
 
 
+def generate_product_code() -> str:
+    return f"PI{randbelow(100_000_000):08d}"
+
+
 class Product(Base):
     __tablename__ = "products"
 
@@ -59,7 +63,9 @@ class Product(Base):
         index=True,
     )
 
-    public_id: Mapped[UUID] = mapped_column(default=uuid4, unique=True, index=True)
+    public_id: Mapped[str] = mapped_column(
+        String(10), default=generate_product_code, unique=True, index=True
+    )
 
     catalog_id: Mapped[int] = mapped_column(
         ForeignKey("catalogs.id"),

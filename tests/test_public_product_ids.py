@@ -1,4 +1,4 @@
-from uuid import UUID
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -47,7 +47,7 @@ def test_product_crud_uses_only_public_ids(client, isolated_db):
     first = client.post("/api/products", json=data).json()
     second = client.post("/api/products", json=data).json()
     public_id = first["id"]
-    assert UUID(public_id).version == 4
+    assert re.fullmatch(r"PI[0-9]{8}", public_id)
     assert public_id != second["id"]
     assert "public_id" not in first
     listed = client.get("/api/products/1").json()
@@ -55,9 +55,7 @@ def test_product_crud_uses_only_public_ids(client, isolated_db):
     assert client.get(f"/api/products/item/{public_id}").json() == first
 
     with isolated_db() as db:
-        internal_id = (
-            db.query(models.Product).filter_by(public_id=UUID(public_id)).one().id
-        )
+        internal_id = db.query(models.Product).filter_by(public_id=public_id).one().id
     assert client.get(f"/api/products/item/{internal_id}").status_code == 422
     assert client.delete(f"/api/products/{internal_id}").status_code == 422
 
@@ -77,7 +75,7 @@ def test_existing_and_new_images_do_not_disclose_product_id(client, isolated_db)
         )
         db.add(product)
         db.flush()
-        public_id = str(product.public_id)
+        public_id = product.public_id
         db.add(models.ProductImage(product_id=product.id, filename="98765_1.png"))
         db.commit()
     path = main.settings.product_upload_dir / "98765_1.png"
@@ -111,20 +109,40 @@ def test_existing_and_new_images_do_not_disclose_product_id(client, isolated_db)
     assert not path.exists()
 
 
-def test_existing_products_get_stable_distinct_ids(isolated_db):
-    with main.engine.begin() as conn:
-        conn.exec_driver_sql("CREATE TABLE products (id INTEGER PRIMARY KEY)")
-        conn.exec_driver_sql("INSERT INTO products VALUES (4), (9)")
-    main.ensure_product_public_ids()
-    with main.engine.connect() as conn:
-        rows = conn.exec_driver_sql(
-            "SELECT id, public_id FROM products ORDER BY id"
-        ).all()
-    assert [pk for pk, _ in rows] == [4, 9]
-    assert len({UUID(value) for _, value in rows}) == 2
-    main.ensure_product_public_ids()
-    with main.engine.connect() as conn:
-        assert (
-            conn.exec_driver_sql("SELECT id, public_id FROM products ORDER BY id").all()
-            == rows
-        )
+def test_public_product_belongs_to_slug_and_is_visible(client, isolated_db):
+    with isolated_db() as db:
+        db.add(models.User(id=2, email="other@example.com", password="disabled"))
+        db.flush()
+        db.add(models.Catalog(id=2, name="Otro", slug="otro", user_id=2))
+        db.commit()
+    data = {
+        "catalog_id": 1,
+        "category_id": 1,
+        "name": "Café",
+        "price": 100,
+        "quantity": 5,
+    }
+    first = client.post("/api/products", json=data).json()
+    other = client.post("/api/products", json={**data, "catalog_id": 2}).json()
+    hidden = client.post("/api/products", json={**data, "status": "hidden"}).json()
+    public = "/api/products/public/prueba"
+    assert client.get(public).json() == [first]
+    assert client.get(f"{public}/{first['id']}").json() == first
+    assert client.get(f"{public}/{other['id']}").status_code == 404
+    assert client.get(f"{public}/{hidden['id']}").status_code == 404
+    assert client.get(f"{public}/12345").status_code == 422
+    assert client.get(f"/api/products/item/{hidden['id']}").json() == hidden
+
+
+def test_retries_duplicate_codes_and_keeps_leading_zeros(client, monkeypatch):
+    values = iter([42, 42, 12345678])
+    monkeypatch.setattr(models, "randbelow", lambda limit: next(values))
+    data = {
+        "catalog_id": 1,
+        "category_id": 1,
+        "name": "Café",
+        "price": 100,
+        "quantity": 5,
+    }
+    assert client.post("/api/products", json=data).json()["id"] == "PI00000042"
+    assert client.post("/api/products", json=data).json()["id"] == "PI12345678"
