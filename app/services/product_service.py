@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
@@ -34,8 +36,10 @@ def get_products(catalog_id: int, db: Session) -> list[models.Product]:
     )
 
 
-def get_product(product_id: int, db: Session) -> models.Product:
-    product = db.query(models.Product).filter(models.Product.id == product_id).first()
+def get_product(product_id: UUID, db: Session) -> models.Product:
+    product = (
+        db.query(models.Product).filter(models.Product.public_id == product_id).first()
+    )
     if not product:
         raise HTTPException(status_code=404, detail="Producto no encontrado")
     return product
@@ -58,7 +62,7 @@ def create_product(data: ProductRequest, db: Session) -> models.Product:
 
 
 def update_product(
-    product_id: int, data: ProductRequest, db: Session
+    product_id: UUID, data: ProductRequest, db: Session
 ) -> models.Product:
     product = get_product(product_id, db)
     _validate_product(data, db)
@@ -70,15 +74,17 @@ def update_product(
     return product
 
 
-def delete_product(product_id: int, db: Session) -> None:
+def delete_product(product_id: UUID, db: Session) -> None:
     product = get_product(product_id, db)
     images = (
         db.query(models.ProductImage)
-        .filter(models.ProductImage.product_id == product_id)
+        .filter(models.ProductImage.product_id == product.id)
         .all()
     )
     for image in images:
         delete_image_file(image.filename)
         db.delete(image)
+    # PostgreSQL comprueba la clave foránea antes de eliminar el producto.
+    db.flush()
     db.delete(product)
     db.commit()

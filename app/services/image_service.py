@@ -1,4 +1,5 @@
 from pathlib import Path
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session
@@ -18,16 +19,13 @@ def delete_image_file(filename: str) -> None:
 
 
 async def save_product_image(
-    product_id: int,
+    product: models.Product,
     file: UploadFile,
     db: Session,
 ) -> models.ProductImage:
-    if not db.query(models.Product).filter(models.Product.id == product_id).first():
-        raise HTTPException(status_code=404, detail="Producto no encontrado")
-
     image_count = (
         db.query(models.ProductImage)
-        .filter(models.ProductImage.product_id == product_id)
+        .filter(models.ProductImage.product_id == product.id)
         .count()
     )
     if image_count >= MAX_IMAGES_PER_PRODUCT:
@@ -42,12 +40,12 @@ async def save_product_image(
         raise HTTPException(status_code=400, detail="La imagen no puede superar 2 MB")
 
     extension = Path(file.filename or "").suffix.lower()
-    filename = f"{product_id}_{image_count + 1}{extension}"
+    filename = f"{uuid4().hex}{extension}"
     settings.product_upload_dir.mkdir(parents=True, exist_ok=True)
     (settings.product_upload_dir / filename).write_bytes(contents)
 
     image = models.ProductImage(
-        product_id=product_id,
+        product_id=product.id,
         filename=filename,
         position=image_count,
     )
@@ -68,10 +66,28 @@ def delete_product_image(image_id: int, db: Session) -> None:
     db.commit()
 
 
-def get_product_images(product_id: int, db: Session) -> list[models.ProductImage]:
+def _images_for_product(product_id: UUID, db: Session):
     return (
         db.query(models.ProductImage)
-        .filter(models.ProductImage.product_id == product_id)
-        .order_by(models.ProductImage.position)
-        .all()
+        .join(models.Product)
+        .filter(models.Product.public_id == product_id)
     )
+
+
+def get_product_images(product_id: UUID, db: Session) -> list[models.ProductImage]:
+    return (
+        _images_for_product(product_id, db).order_by(models.ProductImage.position).all()
+    )
+
+
+def get_image_path(product_id: UUID, image_id: int, db: Session) -> Path:
+    image = (
+        _images_for_product(product_id, db)
+        .filter(models.ProductImage.id == image_id)
+        .first()
+    )
+    if image:
+        path = settings.product_upload_dir / image.filename
+        if path.is_file():
+            return path
+    raise HTTPException(status_code=404, detail="Imagen no encontrada")
