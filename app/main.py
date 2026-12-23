@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from . import models
 from .core.config import settings
@@ -33,7 +34,10 @@ async def lifespan(_: FastAPI):
     yield
 
 
+settings.product_upload_dir.mkdir(parents=True, exist_ok=True)
+
 app = FastAPI(title=settings.app_title, lifespan=lifespan)
+app.mount("/uploads", StaticFiles(directory=settings.uploads_dir), name="uploads")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
