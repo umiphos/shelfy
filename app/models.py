@@ -1,3 +1,4 @@
+from datetime import datetime
 from secrets import randbelow
 
 from sqlalchemy import ForeignKey, String
@@ -23,6 +24,14 @@ class User(Base):
     password: Mapped[str] = mapped_column(
         String,
     )
+
+
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    expires_at: Mapped[datetime]
 
 
 class Catalog(Base):
