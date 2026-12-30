@@ -71,11 +71,10 @@ def start_session(user_id: int, db: Session) -> str:
     return token
 
 
-def end_session(request: Request, db: Session) -> None:
+def delete_session(request: Request, db: Session) -> None:
     token = request.cookies.get(SESSION_COOKIE)
     if token:
         db.query(models.UserSession).filter_by(token_hash=_token_hash(token)).delete()
-        db.commit()
 
 
 def session_user_id(

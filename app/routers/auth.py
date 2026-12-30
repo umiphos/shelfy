@@ -22,7 +22,7 @@ def login(
     db: Session = Depends(get_db),
 ):
     user = auth_service.authenticate_user(data, db)
-    auth_service.end_session(request, db)
+    auth_service.delete_session(request, db)
     response.set_cookie(
         auth_service.SESSION_COOKIE,
         auth_service.start_session(user.id, db),
@@ -36,7 +36,8 @@ def login(
 
 @router.post("/logout", dependencies=[Depends(auth_service.require_trusted_origin)])
 def logout(request: Request, response: Response, db: Session = Depends(get_db)):
-    auth_service.end_session(request, db)
+    auth_service.delete_session(request, db)
+    db.commit()
     response.delete_cookie(
         auth_service.SESSION_COOKIE, secure=True, httponly=True, samesite="strict"
     )
