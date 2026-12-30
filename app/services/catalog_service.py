@@ -24,10 +24,14 @@ def get_public_catalog(slug: str, db: Session) -> models.Catalog:
     return catalog
 
 
-def create_catalog(data: CatalogRequest, db: Session) -> models.Catalog:
-    if not db.query(models.User).filter(models.User.id == data.user_id).first():
-        raise HTTPException(status_code=404, detail="Usuario no encontrado")
-    if get_catalog_by_user(data.user_id, db):
+def require_owned_catalog(catalog_id: int, user_id: int, db: Session) -> None:
+    catalog = db.query(models.Catalog).filter_by(id=catalog_id, user_id=user_id).first()
+    if not catalog:
+        raise HTTPException(status_code=404, detail="Catálogo no encontrado")
+
+
+def create_catalog(data: CatalogRequest, user_id: int, db: Session) -> models.Catalog:
+    if get_catalog_by_user(user_id, db):
         raise HTTPException(status_code=400, detail="El usuario ya tiene un catálogo")
 
     name = data.name.strip()
@@ -49,7 +53,7 @@ def create_catalog(data: CatalogRequest, db: Session) -> models.Catalog:
         slug = f"{base_slug}-{counter}"
         counter += 1
 
-    catalog = models.Catalog(name=name, slug=slug, user_id=data.user_id)
+    catalog = models.Catalog(name=name, slug=slug, user_id=user_id)
     db.add(catalog)
     db.commit()
     db.refresh(catalog)

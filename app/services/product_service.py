@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from .. import models
 from ..schemas.product import ProductRequest
+from .catalog_service import require_owned_catalog
 from .image_service import delete_image_file
 
 VALID_PRODUCT_STATUSES = {"available", "sold_out", "hidden"}
@@ -58,22 +59,22 @@ def get_public_product(slug: str, product_id: str, db: Session) -> models.Produc
     return product
 
 
-def get_product(product_id: str, db: Session) -> models.Product:
+def get_owned_product(product_id: str, user_id: int, db: Session) -> models.Product:
     product = (
-        db.query(models.Product).filter(models.Product.public_id == product_id).first()
+        db.query(models.Product)
+        .join(models.Catalog)
+        .filter(
+            models.Product.public_id == product_id, models.Catalog.user_id == user_id
+        )
+        .first()
     )
     if not product:
         raise HTTPException(status_code=404, detail="Producto no encontrado")
     return product
 
 
-def create_product(data: ProductRequest, db: Session) -> models.Product:
-    if (
-        not db.query(models.Catalog)
-        .filter(models.Catalog.id == data.catalog_id)
-        .first()
-    ):
-        raise HTTPException(status_code=404, detail="Catálogo no encontrado")
+def create_product(data: ProductRequest, user_id: int, db: Session) -> models.Product:
+    require_owned_catalog(data.catalog_id, user_id, db)
     _validate_product(data, db)
     for _ in range(5):
         code = models.generate_product_code()
@@ -96,9 +97,8 @@ def create_product(data: ProductRequest, db: Session) -> models.Product:
 
 
 def update_product(
-    product_id: str, data: ProductRequest, db: Session
+    product: models.Product, data: ProductRequest, db: Session
 ) -> models.Product:
-    product = get_product(product_id, db)
     _validate_product(data, db)
     for field, value in data.model_dump(exclude={"catalog_id"}).items():
         setattr(product, field, value)
@@ -108,8 +108,7 @@ def update_product(
     return product
 
 
-def delete_product(product_id: str, db: Session) -> None:
-    product = get_product(product_id, db)
+def delete_product(product: models.Product, db: Session) -> None:
     images = (
         db.query(models.ProductImage)
         .filter(models.ProductImage.product_id == product.id)

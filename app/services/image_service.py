@@ -1,6 +1,7 @@
 from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from .. import models
@@ -54,9 +55,13 @@ async def save_product_image(
     return image
 
 
-def delete_product_image(image_id: int, db: Session) -> None:
+def delete_product_image(image_id: int, user_id: int, db: Session) -> None:
     image = (
-        db.query(models.ProductImage).filter(models.ProductImage.id == image_id).first()
+        db.query(models.ProductImage)
+        .join(models.Product)
+        .join(models.Catalog)
+        .filter(models.ProductImage.id == image_id, models.Catalog.user_id == user_id)
+        .first()
     )
     if not image:
         raise HTTPException(status_code=404, detail="Imagen no encontrada")
@@ -65,11 +70,17 @@ def delete_product_image(image_id: int, db: Session) -> None:
     db.commit()
 
 
-def get_product_images(product_id: str, db: Session) -> list[models.ProductImage]:
+def get_product_images(
+    product_id: str, user_id: int | None, db: Session
+) -> list[models.ProductImage]:
+    visibility = models.Product.status != "hidden"
+    if user_id is not None:
+        visibility = or_(visibility, models.Catalog.user_id == user_id)
     return (
         db.query(models.ProductImage)
         .join(models.Product)
-        .filter(models.Product.public_id == product_id)
+        .join(models.Catalog)
+        .filter(models.Product.public_id == product_id, visibility)
         .order_by(models.ProductImage.position)
         .all()
     )
