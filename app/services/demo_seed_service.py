@@ -110,7 +110,6 @@ DEMO_PRODUCTS = (
 def _get_or_create_category(name: str, db: Session) -> models.Category:
     category = db.query(models.Category).filter(models.Category.name == name).first()
     if category:
-        category.active = True
         return category
 
     category = models.Category(name=name, active=True)
@@ -200,6 +199,8 @@ def seed_demo_data(db: Session, product_upload_dir: Path) -> None:
 
     for definition in DEMO_PRODUCTS:
         category = _get_or_create_category(definition.category, db)
+        if not category.active:
+            continue
         product = (
             db.query(models.Product)
             .filter(
