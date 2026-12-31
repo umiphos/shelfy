@@ -1,8 +1,8 @@
 from datetime import datetime
 from secrets import randbelow
 
-from sqlalchemy import ForeignKey, String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import ForeignKey, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
 
@@ -97,6 +97,24 @@ class Product(Base):
         index=True,
     )
 
+    subcategory_id: Mapped[int | None] = mapped_column(ForeignKey("subcategories.id"))
+    category_record: Mapped["Category"] = relationship(lazy="joined", viewonly=True)
+    subcategory_record: Mapped["Subcategory | None"] = relationship(
+        "Subcategory", lazy="joined", viewonly=True
+    )
+
+    @property
+    def category(self) -> str | None:
+        row = self.category_record
+        return row.name if row and row.active else None
+
+    @property
+    def subcategory(self) -> str | None:
+        row = self.subcategory_record
+        if self.category and row and row.active and row.category_id == self.category_id:
+            return row.name
+        return None
+
     quantity: Mapped[int] = mapped_column(
         nullable=False,
     )
@@ -181,3 +199,13 @@ class Category(Base):
         default=True,
         nullable=False,
     )
+
+
+class Subcategory(Base):
+    __tablename__ = "subcategories"
+    __table_args__ = (UniqueConstraint("category_id", "name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    category_id: Mapped[int] = mapped_column(ForeignKey("categories.id"))
+    name: Mapped[str] = mapped_column(String)
+    active: Mapped[bool] = mapped_column(default=True)
