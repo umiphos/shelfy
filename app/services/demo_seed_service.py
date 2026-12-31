@@ -55,7 +55,7 @@ DEMO_PRODUCTS = (
     DemoProduct(
         name="Taza de barro pintada a mano",
         price=220,
-        category="Artesanías",
+        category="Artesanías y manualidades",
         quantity=6,
         status="available",
         description="Pieza artesanal decorada a mano; cada taza tiene variaciones únicas.",
@@ -68,7 +68,7 @@ DEMO_PRODUCTS = (
     DemoProduct(
         name="Bolsa tejida artesanal",
         price=390,
-        category="Artesanías",
+        category="Artesanías y manualidades",
         quantity=4,
         status="available",
         description="Bolsa ligera elaborada por manos artesanas con acabado reforzado.",
@@ -105,17 +105,6 @@ DEMO_PRODUCTS = (
         accent="#3F5E8C",
     ),
 )
-
-
-def _get_or_create_category(name: str, db: Session) -> models.Category:
-    category = db.query(models.Category).filter(models.Category.name == name).first()
-    if category:
-        return category
-
-    category = models.Category(name=name, active=True)
-    db.add(category)
-    db.flush()
-    return category
 
 
 def _get_or_create_demo_catalog(db: Session) -> models.Catalog:
@@ -197,9 +186,12 @@ def seed_demo_data(db: Session, product_upload_dir: Path) -> None:
     """Create or reconcile the public demo catalog without duplicating rows."""
     catalog = _get_or_create_demo_catalog(db)
 
+    categories = {
+        c.name: c.id for c in db.query(models.Category).filter_by(active=True)
+    }
     for definition in DEMO_PRODUCTS:
-        category = _get_or_create_category(definition.category, db)
-        if not category.active:
+        category_id = categories.get(definition.category)
+        if category_id is None:
             continue
         product = (
             db.query(models.Product)
@@ -211,7 +203,6 @@ def seed_demo_data(db: Session, product_upload_dir: Path) -> None:
         )
         values = {
             "price": definition.price,
-            "category_id": category.id,
             "quantity": definition.quantity,
             "status": definition.status,
             "description": definition.description,
@@ -224,6 +215,7 @@ def seed_demo_data(db: Session, product_upload_dir: Path) -> None:
         if not product:
             product = models.Product(
                 catalog_id=catalog.id,
+                category_id=category_id,
                 name=definition.name,
                 **values,
             )

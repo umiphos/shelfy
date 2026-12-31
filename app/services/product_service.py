@@ -28,6 +28,14 @@ def _validate_product(data: ProductRequest, db: Session) -> None:
     )
     if not category:
         raise HTTPException(status_code=400, detail="Categoría no válida")
+    if data.subcategory_id is not None:
+        subcategory = db.get(models.Subcategory, data.subcategory_id)
+        if (
+            not subcategory
+            or not subcategory.active
+            or subcategory.category_id != category.id
+        ):
+            raise HTTPException(status_code=400, detail="Subcategoría no válida")
 
 
 def get_products(catalog_id: int, db: Session) -> list[models.Product]:
@@ -100,7 +108,14 @@ def update_product(
     product: models.Product, data: ProductRequest, db: Session
 ) -> models.Product:
     _validate_product(data, db)
-    for field, value in data.model_dump(exclude={"catalog_id"}).items():
+    changes = data.model_dump(exclude={"catalog_id"})
+    # Un cliente anterior no envía este campo. Un null explícito sí lo elimina.
+    if (
+        "subcategory_id" not in data.model_fields_set
+        and data.category_id == product.category_id
+    ):
+        changes.pop("subcategory_id")
+    for field, value in changes.items():
         setattr(product, field, value)
     product.name = product.name.strip()
     db.commit()
