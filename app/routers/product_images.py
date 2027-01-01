@@ -1,4 +1,5 @@
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -18,15 +19,32 @@ def _image_response(image):
 
 
 @router.post("/{product_id}/images")
-async def upload_product_image(
+def upload_product_image(
     product_id: ProductCode,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     user_id: int = Depends(require_user_id),
 ):
     product = product_service.get_owned_product(product_id, user_id, db)
-    image = await image_service.save_product_image(product, file, db)
+    image = image_service.save_gallery(product.id, [file], db)[-1]
     return {**_image_response(image), "product_id": product_id}
+
+
+@router.put("/{product_id}/images")
+def update_product_images(
+    product_id: ProductCode,
+    gallery: str = Form(...),
+    files: list[UploadFile] = File(default=[]),
+    db: Session = Depends(get_db),
+    user_id: int = Depends(require_user_id),
+):
+    product = product_service.get_owned_product(product_id, user_id, db)
+    try:
+        order = image_service.GalleryOrder.model_validate_json(gallery)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail="Lista de fotos inválida") from exc
+    images = image_service.save_gallery(product.id, files, db, order)
+    return [_image_response(image) for image in images]
 
 
 @router.get("/{product_id}/images")
