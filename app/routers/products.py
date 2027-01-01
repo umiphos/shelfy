@@ -2,7 +2,12 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..schemas.product import ProductCode, ProductRequest, ProductResponse
+from ..schemas.product import (
+    ProductCode,
+    ProductOrder,
+    ProductRequest,
+    ProductResponse,
+)
 from ..services import product_service
 from ..services.auth_service import require_user_id
 from ..services.catalog_service import require_owned_catalog
@@ -18,6 +23,17 @@ def get_products(
 ):
     require_owned_catalog(catalog_id, user_id, db)
     return product_service.get_products(catalog_id, db)
+
+
+@router.put("/{catalog_id}/order", status_code=204)
+def save_product_order(
+    catalog_id: int,
+    data: ProductOrder,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(require_user_id),
+):
+    require_owned_catalog(catalog_id, user_id, db)
+    product_service.save_product_order(catalog_id, data, db)
 
 
 @router.get("/public/{slug}", response_model=list[ProductResponse])
