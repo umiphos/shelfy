@@ -5,6 +5,11 @@ from pydantic import BaseModel, Field, StringConstraints
 ProductCode = Annotated[str, StringConstraints(pattern=r"^PI[0-9]{8}$")]
 
 
+class ProductOrder(BaseModel):
+    previous: list[ProductCode]
+    ordered: list[ProductCode]
+
+
 class ProductRequest(BaseModel):
     catalog_id: int
     name: str

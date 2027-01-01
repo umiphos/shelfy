@@ -4,10 +4,11 @@ from sqlalchemy.orm import Session
 
 from .. import models
 from ..core.demo import DEMO_CATALOG_SLUG
-from ..schemas.product import ProductRequest
+from ..schemas.product import ProductOrder, ProductRequest
 from .catalog_service import get_public_catalog, require_owned_catalog
 from .image_service import delete_image_file
 
+PRODUCT_ORDER = (models.Product.position.asc().nulls_last(), models.Product.id)
 VALID_PRODUCT_STATUSES = {"available", "sold_out", "hidden"}
 
 
@@ -41,8 +42,38 @@ def _validate_product(data: ProductRequest, db: Session) -> None:
 
 def get_products(catalog_id: int, db: Session) -> list[models.Product]:
     return (
-        db.query(models.Product).filter(models.Product.catalog_id == catalog_id).all()
+        db.query(models.Product)
+        .filter(models.Product.catalog_id == catalog_id)
+        .order_by(*PRODUCT_ORDER)
+        .all()
     )
+
+
+def save_product_order(catalog_id: int, data: ProductOrder, db: Session) -> None:
+    # Serializar guardados antes de leer el orden vigente y bloquear las bajas.
+    db.query(models.Catalog.id).filter_by(id=catalog_id).with_for_update().one()
+    products = (
+        db.query(models.Product)
+        .filter_by(catalog_id=catalog_id)
+        .order_by(*PRODUCT_ORDER)
+        .with_for_update(of=models.Product)
+        .all()
+    )
+    by_code = {product.public_id: product for product in products}
+    if list(by_code) != data.previous:
+        raise HTTPException(
+            status_code=409, detail="El catálogo cambió. Recarga la página."
+        )
+    if len(data.ordered) != len(products) or set(data.ordered) != by_code.keys():
+        raise HTTPException(status_code=400, detail="Orden de productos no válido")
+
+    # Liberar las posiciones antes de intercambiarlas bajo la restricción UNIQUE.
+    for product in products:
+        product.position = None
+    db.flush()
+    for position, code in enumerate(data.ordered, start=1):
+        by_code[code].position = position
+    db.commit()
 
 
 def _public_products(slug: str, db: Session):
@@ -56,7 +87,7 @@ def _public_products(slug: str, db: Session):
 
 
 def get_public_products(slug: str, db: Session) -> list[models.Product]:
-    return _public_products(slug, db).all()
+    return _public_products(slug, db).order_by(*PRODUCT_ORDER).all()
 
 
 def get_public_product(slug: str, product_id: str, db: Session) -> models.Product:
