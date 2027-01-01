@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from .. import models
+from ..core.demo import DEMO_CATALOG_SLUG, DEMO_USER_EMAIL, DEMO_USER_PASSWORD
 from ..schemas.catalog import CatalogRequest
 
 
@@ -21,6 +22,14 @@ def get_public_catalog(slug: str, db: Session) -> models.Catalog:
     catalog = db.query(models.Catalog).filter(models.Catalog.slug == slug).first()
     if not catalog:
         raise HTTPException(status_code=404, detail="Catálogo no encontrado")
+    if slug == DEMO_CATALOG_SLUG:
+        owner = db.get(models.User, catalog.user_id)
+        if (
+            not owner
+            or owner.email != DEMO_USER_EMAIL
+            or owner.password != DEMO_USER_PASSWORD
+        ):
+            raise HTTPException(status_code=404, detail="Catálogo de ejemplo no disponible")
     return catalog
 
 
@@ -49,7 +58,10 @@ def create_catalog(data: CatalogRequest, user_id: int, db: Session) -> models.Ca
 
     slug = base_slug
     counter = 2
-    while db.query(models.Catalog).filter(models.Catalog.slug == slug).first():
+    while (
+        slug == DEMO_CATALOG_SLUG
+        or db.query(models.Catalog).filter(models.Catalog.slug == slug).first()
+    ):
         slug = f"{base_slug}-{counter}"
         counter += 1
 
