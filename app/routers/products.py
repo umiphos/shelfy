@@ -36,6 +36,17 @@ def save_product_order(
     product_service.save_product_order(catalog_id, data, db)
 
 
+@router.put("/{catalog_id}/featured", status_code=204)
+def save_featured(
+    catalog_id: int,
+    data: ProductOrder,
+    db: Session = Depends(get_db),
+    user_id: int = Depends(require_user_id),
+):
+    require_owned_catalog(catalog_id, user_id, db)
+    product_service.save_featured(catalog_id, data, db)
+
+
 @router.get("/public/{slug}", response_model=list[ProductResponse])
 def get_public_products(slug: str, db: Session = Depends(get_db)):
     return product_service.get_public_products(slug, db)
@@ -75,7 +86,7 @@ def update_product(
     db: Session = Depends(get_db),
     user_id: int = Depends(require_user_id),
 ):
-    product = product_service.get_owned_product(product_id, user_id, db)
+    product = product_service.get_owned_product(product_id, user_id, db, lock=True)
     product_service.stage_product_update(product, data, db)
     db.commit()
     return product

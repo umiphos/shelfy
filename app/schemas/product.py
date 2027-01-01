@@ -29,5 +29,6 @@ class ProductRequest(BaseModel):
 class ProductResponse(ProductRequest):
     # El cliente sigue usando "id", pero nunca recibe la clave primaria.
     id: ProductCode = Field(validation_alias="public_id")
+    featured_position: int | None = None
     category: str | None
     subcategory: str | None
