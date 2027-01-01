@@ -70,21 +70,25 @@ def get_public_product(slug: str, product_id: str, db: Session) -> models.Produc
     return product
 
 
-def get_owned_product(product_id: str, user_id: int, db: Session) -> models.Product:
-    product = (
+def get_owned_product(
+    product_id: str, user_id: int, db: Session, *, lock: bool = False
+) -> models.Product:
+    query = (
         db.query(models.Product)
         .join(models.Catalog)
         .filter(
             models.Product.public_id == product_id, models.Catalog.user_id == user_id
         )
-        .first()
     )
+    if lock:
+        query = query.with_for_update(of=models.Product)
+    product = query.first()
     if not product:
         raise HTTPException(status_code=404, detail="Producto no encontrado")
     return product
 
 
-def create_product(data: ProductRequest, user_id: int, db: Session) -> models.Product:
+def stage_new_product(data: ProductRequest, user_id: int, db: Session) -> models.Product:
     require_owned_catalog(data.catalog_id, user_id, db)
     _validate_product(data, db)
     for _ in range(5):
@@ -93,23 +97,22 @@ def create_product(data: ProductRequest, user_id: int, db: Session) -> models.Pr
         product.name = product.name.strip()
         db.add(product)
         try:
-            db.commit()
+            db.flush()
         except IntegrityError:
             db.rollback()
             # Solo reintentar si otro producto ya tiene este código.
             if not db.query(models.Product.id).filter_by(public_id=code).first():
                 raise
             continue
-        db.refresh(product)
         return product
     raise HTTPException(
         status_code=503, detail="No se pudo asignar un código de producto"
     )
 
 
-def update_product(
+def stage_product_update(
     product: models.Product, data: ProductRequest, db: Session
-) -> models.Product:
+) -> None:
     _validate_product(data, db)
     changes = data.model_dump(exclude={"catalog_id"})
     # Un cliente anterior no envía este campo. Un null explícito sí lo elimina.
@@ -121,9 +124,6 @@ def update_product(
     for field, value in changes.items():
         setattr(product, field, value)
     product.name = product.name.strip()
-    db.commit()
-    db.refresh(product)
-    return product
 
 
 def delete_product(product: models.Product, db: Session) -> None:

@@ -26,7 +26,10 @@ class GalleryOrder(BaseModel):
     order: list[StrictInt | None] = Field(max_length=MAX_IMAGES_PER_PRODUCT)
 
 
-def _ordered_images(product_id: int, db: Session):
+def _lock_gallery(product_id: int, db: Session):
+    product = db.query(models.Product.id).filter_by(id=product_id).with_for_update().first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Producto no encontrado")
     return (
         db.query(models.ProductImage)
         .filter_by(product_id=product_id)
@@ -34,13 +37,6 @@ def _ordered_images(product_id: int, db: Session):
         .order_by(models.ProductImage.position, models.ProductImage.id)
         .all()
     )
-
-
-def _lock_gallery(product_id: int, db: Session):
-    product = db.query(models.Product.id).filter_by(id=product_id).with_for_update().first()
-    if not product:
-        raise HTTPException(status_code=404, detail="Producto no encontrado")
-    return _ordered_images(product_id, db)
 
 
 def _remove_files(filenames):
@@ -74,14 +70,15 @@ def save_gallery(
         raise HTTPException(
             status_code=409, detail="Las fotos cambiaron. Recarga el producto antes de editar."
         )
-    order = gallery.order if gallery else [*current, *([None] * len(files))]
+    order = gallery.order if gallery else list(current) + [None] * len(files)
     if len(order) > MAX_IMAGES_PER_PRODUCT:
         raise HTTPException(status_code=400, detail="El producto permite máximo 5 imágenes")
-    kept = [i for i in order if i is not None]
+    kept = {i for i in order if i is not None}
+    additions = order.count(None)
     if (
-        len(kept) != len(set(kept))
-        or not current.keys() >= set(kept)
-        or order.count(None) != len(files)
+        len(kept) + additions != len(order)
+        or not kept.issubset(current)
+        or additions != len(files)
     ):
         raise HTTPException(status_code=400, detail="Orden de imágenes inválido")
 
