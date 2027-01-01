@@ -3,7 +3,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..schemas.product import ProductCode
+from ..schemas.product import ProductCode, ProductRequest, ProductResponse
 from ..services import image_service, product_service
 from ..services.auth_service import require_user_id, session_user_id
 
@@ -30,21 +30,39 @@ def upload_product_image(
     return {**_image_response(image), "product_id": product_id}
 
 
-@router.put("/{product_id}/images")
-def update_product_images(
-    product_id: ProductCode,
-    gallery: str = Form(...),
+class ProductSave(image_service.GalleryOrder):
+    product: ProductRequest
+    product_id: ProductCode | None = None
+    original: ProductRequest | None = None
+
+
+@router.post("/with-images", response_model=ProductResponse)
+def save_product_with_images(
+    payload: str = Form(...),
     files: list[UploadFile] = File(default=[]),
     db: Session = Depends(get_db),
     user_id: int = Depends(require_user_id),
 ):
-    product = product_service.get_owned_product(product_id, user_id, db)
     try:
-        order = image_service.GalleryOrder.model_validate_json(gallery)
+        data = ProductSave.model_validate_json(payload)
     except ValidationError as exc:
-        raise HTTPException(status_code=422, detail="Lista de fotos inválida") from exc
-    images = image_service.save_gallery(product.id, files, db, order)
-    return [_image_response(image) for image in images]
+        raise HTTPException(status_code=422, detail="Revisa el producto y sus fotos.") from exc
+
+    if data.product_id is None:
+        if not files:
+            raise HTTPException(status_code=400, detail="Agrega al menos una foto.")
+        product = product_service.stage_new_product(data.product, user_id, db)
+    else:
+        product = product_service.get_owned_product(data.product_id, user_id, db, lock=True)
+        if data.original != ProductRequest.model_validate(product, from_attributes=True):
+            raise HTTPException(
+                status_code=409, detail="El producto cambió. Recarga antes de editar."
+            )
+        product_service.stage_product_update(product, data.product, db)
+
+    # La galería confirma también el producto en la misma transacción.
+    image_service.save_gallery(product.id, files, db, data)
+    return product
 
 
 @router.get("/{product_id}/images")

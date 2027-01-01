@@ -38,7 +38,9 @@ def create_product(
     db: Session = Depends(get_db),
     user_id: int = Depends(require_user_id),
 ):
-    return product_service.create_product(data, user_id, db)
+    product = product_service.stage_new_product(data, user_id, db)
+    db.commit()
+    return product
 
 
 @router.get("/item/{product_id}", response_model=ProductResponse)
@@ -58,7 +60,9 @@ def update_product(
     user_id: int = Depends(require_user_id),
 ):
     product = product_service.get_owned_product(product_id, user_id, db)
-    return product_service.update_product(product, data, db)
+    product_service.stage_product_update(product, data, db)
+    db.commit()
+    return product
 
 
 @router.delete("/{product_id}")
