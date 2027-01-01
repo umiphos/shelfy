@@ -49,16 +49,47 @@ def get_products(catalog_id: int, db: Session) -> list[models.Product]:
     )
 
 
-def save_product_order(catalog_id: int, data: ProductOrder, db: Session) -> None:
+def _lock_products(catalog_id: int, db: Session) -> list[models.Product]:
     # Serializar guardados antes de leer el orden vigente y bloquear las bajas.
     db.query(models.Catalog.id).filter_by(id=catalog_id).with_for_update().one()
-    products = (
+    return (
         db.query(models.Product)
         .filter_by(catalog_id=catalog_id)
         .order_by(*PRODUCT_ORDER)
         .with_for_update(of=models.Product)
         .all()
     )
+
+
+def save_featured(catalog_id: int, data: ProductOrder, db: Session) -> None:
+    products = _lock_products(catalog_id, db)
+    published = {p.public_id: p for p in products if p.status != "hidden"}
+    current = sorted(
+        (p for p in published.values() if p.featured_position is not None),
+        key=lambda p: p.featured_position,
+    )
+    if data.previous != [p.public_id for p in current]:
+        raise HTTPException(status_code=409, detail="Los destacados cambiaron. Recarga la página.")
+
+    codes = set(data.ordered)
+    if len(codes) != len(data.ordered) or not codes <= published.keys():
+        raise HTTPException(status_code=400, detail="Selección de destacados no válida")
+
+    limit = min(5, (len(published) + 9) // 10)
+    # Si bajó el cupo, permitir reordenar o retirar los suspendidos.
+    if len(codes) > limit and not codes.issubset(data.previous):
+        raise HTTPException(status_code=409, detail="El cupo cambió. Recarga la página.")
+
+    for product in current:
+        product.featured_position = None
+    db.flush()
+    for position, code in enumerate(data.ordered, start=1):
+        published[code].featured_position = position
+    db.commit()
+
+
+def save_product_order(catalog_id: int, data: ProductOrder, db: Session) -> None:
+    products = _lock_products(catalog_id, db)
     by_code = {product.public_id: product for product in products}
     if list(by_code) != data.previous:
         raise HTTPException(
@@ -145,6 +176,8 @@ def stage_product_update(
     product: models.Product, data: ProductRequest, db: Session
 ) -> None:
     _validate_product(data, db)
+    if data.status == "hidden":
+        product.featured_position = None
     changes = data.model_dump(exclude={"catalog_id"})
     # Un cliente anterior no envía este campo. Un null explícito sí lo elimina.
     if (

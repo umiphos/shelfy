@@ -66,7 +66,12 @@ def generate_product_code() -> str:
 
 class Product(Base):
     __tablename__ = "products"
-    __table_args__ = (UniqueConstraint("catalog_id", "position"),)
+    __table_args__ = (
+        UniqueConstraint("catalog_id", "position"),
+        UniqueConstraint("catalog_id", "featured_position"),
+    )
+
+    featured_position: Mapped[int | None] = mapped_column()
 
     # Sin posición manual, los productos se muestran al final por orden de alta.
     position: Mapped[int | None] = mapped_column()
