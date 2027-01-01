@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -17,8 +18,14 @@ async def lifespan(_: FastAPI):
     settings.product_upload_dir.mkdir(parents=True, exist_ok=True)
     with SessionLocal() as db:
         seed_categories(db)
-        if settings.seed_demo_data:
-            seed_demo_data(db, settings.product_upload_dir)
+    if settings.seed_demo_data:
+        try:
+            with SessionLocal() as db:
+                seed_demo_data(db, settings.product_upload_dir)
+        except Exception:
+            logging.getLogger(__name__).exception(
+                "No se pudo inicializar el catálogo de demostración"
+            )
     yield
 
 

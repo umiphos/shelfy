@@ -1,9 +1,10 @@
 import pytest
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app import models
+from app import main, models
 from app.core.demo import DEMO_CATALOG_SLUG, DEMO_USER_EMAIL, DEMO_USER_PASSWORD
 from app.database import Base
 from app.schemas.auth import LoginRequest, RegisterRequest
@@ -94,3 +95,23 @@ def test_demo_identity_is_reserved(demo_db):
         assert rejected.value.status_code == 400
     catalog = create_catalog(CatalogRequest(name="Demo PrecioInbox"), user.id, demo_db)
     assert catalog.slug == "demo-precioinbox"
+
+
+def test_demo_failure_does_not_prevent_startup(tmp_path, demo_db, monkeypatch):
+    engine = demo_db.get_bind()
+    monkeypatch.setattr(main, "engine", engine)
+    monkeypatch.setattr(main, "SessionLocal", sessionmaker(bind=engine))
+    monkeypatch.setattr(main.settings, "uploads_dir", tmp_path)
+    monkeypatch.setattr(main.settings, "seed_demo_data", True)
+
+    def fail_demo(db, _):
+        db.add(models.User(email=DEMO_USER_EMAIL, password=DEMO_USER_PASSWORD))
+        db.flush()
+        raise OSError("No se pudo copiar una imagen")
+
+    monkeypatch.setattr(main, "seed_demo_data", fail_demo)
+    with TestClient(main.app) as client:
+        assert client.get("/api/health").json() == {"status": "ok"}
+
+    assert demo_db.query(models.User).filter_by(email=DEMO_USER_EMAIL).count() == 0
+    assert demo_db.query(models.Category).count() > 0
