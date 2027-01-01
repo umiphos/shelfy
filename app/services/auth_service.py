@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from .. import models
 from ..core.config import settings
+from ..core.demo import DEMO_USER_EMAIL
 from ..database import get_db
 from ..schemas.auth import LoginRequest, RegisterRequest
 
@@ -21,6 +22,8 @@ def verify_password(password: str, hashed_password: str) -> bool:
 
 
 def register_user(data: RegisterRequest, db: Session) -> models.User:
+    if data.email.strip().casefold() == DEMO_USER_EMAIL:
+        raise HTTPException(status_code=400, detail="El correo está reservado")
     existing_user = (
         db.query(models.User).filter(models.User.email == data.email).first()
     )
@@ -35,6 +38,8 @@ def register_user(data: RegisterRequest, db: Session) -> models.User:
 
 
 def authenticate_user(data: LoginRequest, db: Session) -> models.User:
+    if data.email.strip().casefold() == DEMO_USER_EMAIL:
+        raise HTTPException(status_code=401, detail="Correo o contraseña incorrectos")
     user = db.query(models.User).filter(models.User.email == data.email).first()
     if not user or not verify_password(data.password, user.password):
         raise HTTPException(status_code=401, detail="Correo o contraseña incorrectos")

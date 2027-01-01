@@ -3,8 +3,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import models
+from ..core.demo import DEMO_CATALOG_SLUG
 from ..schemas.product import ProductRequest
-from .catalog_service import require_owned_catalog
+from .catalog_service import get_public_catalog, require_owned_catalog
 from .image_service import delete_image_file
 
 VALID_PRODUCT_STATUSES = {"available", "sold_out", "hidden"}
@@ -45,6 +46,8 @@ def get_products(catalog_id: int, db: Session) -> list[models.Product]:
 
 
 def _public_products(slug: str, db: Session):
+    if slug == DEMO_CATALOG_SLUG:
+        get_public_catalog(slug, db)
     return (
         db.query(models.Product)
         .join(models.Catalog)

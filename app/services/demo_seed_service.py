@@ -1,154 +1,175 @@
+import logging
 from dataclasses import dataclass
-from html import escape
 from pathlib import Path
+from shutil import copyfile
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .. import models
+from ..core.demo import DEMO_CATALOG_SLUG, DEMO_USER_EMAIL, DEMO_USER_PASSWORD
 
-DEMO_USER_SUBJECT = "demo|precioinbox"
-DEMO_CATALOG_SLUG = "dummy"
+logger = logging.getLogger(__name__)
+DEMO_PHOTOS = Path(__file__).resolve().parents[1] / "assets" / "demo"
 
 
 @dataclass(frozen=True)
 class DemoProduct:
+    photo: str
     name: str
     price: float
     category: str
+    subcategory: str
     quantity: int
-    status: str
     description: str
     characteristics: str
-    color: str | None
-    size: str | None
-    shipping: bool
-    accent: str
+    size: str
+    color: str | None = None
+    shipping: bool = True
+    status: str = "available"
 
 
 DEMO_PRODUCTS = (
     DemoProduct(
+        photo="cafe",
         name="Café artesanal de Colima",
         price=180,
         category="Alimentos y bebidas",
+        subcategory="Café",
         quantity=18,
-        status="available",
-        description="Café tostado de producción local, listo para moler o preparar.",
-        characteristics="Bolsa de 500 g",
-        color=None,
+        description="Café en grano de tueste medio, con aroma a cacao y notas de nuez. Ideal para preparar en prensa francesa o cafetera.",
+        characteristics="Grano entero · Tueste medio",
         size="500 g",
-        shipping=True,
-        accent="#B85C38",
     ),
     DemoProduct(
-        name="Miel pura multifloral",
+        photo="miel",
+        name="Miel multifloral",
         price=145,
         category="Alimentos y bebidas",
+        subcategory="Miel",
         quantity=12,
-        status="available",
-        description="Miel natural de apiarios locales, sin mezclas ni conservadores.",
-        characteristics="Frasco de 350 ml",
-        color=None,
+        description="Miel dorada de sabor floral suave. Acompaña tu pan tostado, yogur o bebidas calientes.",
+        characteristics="Frasco de vidrio",
         size="350 ml",
-        shipping=True,
-        accent="#D99B2B",
     ),
     DemoProduct(
+        photo="taza",
         name="Taza de barro pintada a mano",
         price=220,
         category="Artesanías y manualidades",
-        quantity=6,
-        status="available",
-        description="Pieza artesanal decorada a mano; cada taza tiene variaciones únicas.",
-        characteristics="Barro esmaltado",
-        color="Terracota",
+        subcategory="Cerámica",
+        quantity=1,
+        description="Taza de barro decorada con motivos florales. El acabado y los detalles pueden variar entre piezas.",
+        characteristics="Barro esmaltado · Hecha a mano",
         size="350 ml",
-        shipping=True,
-        accent="#9C4A36",
+        color="Terracota",
     ),
     DemoProduct(
-        name="Bolsa tejida artesanal",
+        photo="bolsa",
+        name="Bolsa tejida de palma",
         price=390,
         category="Artesanías y manualidades",
+        subcategory="Tejidos",
         quantity=4,
-        status="available",
-        description="Bolsa ligera elaborada por manos artesanas con acabado reforzado.",
-        characteristics="Tejido artesanal con asas",
-        color="Natural",
+        description="Bolsa ligera de palma tejida con asas reforzadas, perfecta para ir al mercado o salir de paseo.",
+        characteristics="Fibra natural · Asas trenzadas",
         size="Mediana",
-        shipping=True,
-        accent="#3D7968",
+        color="Natural",
     ),
     DemoProduct(
-        name="Pan de plátano casero",
-        price=95,
-        category="Alimentos y bebidas",
-        quantity=8,
-        status="available",
-        description="Pan suave preparado en pequeños lotes con plátano maduro.",
-        characteristics="Pieza de 500 g",
-        color=None,
-        size="500 g",
+        photo="camote",
+        name="Chips de camote",
+        price=45,
+        category="Botanas y dulces",
+        subcategory="Frituras",
+        quantity=15,
+        description="Rebanadas crujientes de camote con un toque de sal. Una botana para disfrutar en cualquier momento.",
+        characteristics="Bolsa individual",
+        size="100 g",
         shipping=False,
-        accent="#A96F3B",
     ),
     DemoProduct(
-        name="Diseño de logotipo básico",
-        price=900,
-        category="Servicios",
+        photo="limon",
+        name="Limón mexicano",
+        price=35,
+        category="Agricultura y ganadería",
+        subcategory="Frutas",
         quantity=10,
-        status="available",
-        description="Propuesta de identidad visual para pequeños negocios y productores.",
-        characteristics="Incluye dos propuestas y archivos digitales",
-        color=None,
-        size=None,
+        description="Limones frescos para preparar aguas, aderezos y platillos. Se venden por kilogramo.",
+        characteristics="Fruta fresca · Venta por peso",
+        size="1 kg",
         shipping=False,
-        accent="#3F5E8C",
+    ),
+    DemoProduct(
+        photo="mermelada",
+        name="Conserva de mango",
+        price=85,
+        category="Alimentos y bebidas",
+        subcategory="Conservas",
+        quantity=0,
+        description="Conserva artesanal de mango con trocitos de fruta. Ideal para acompañar pan, quesos o postres.",
+        characteristics="Frasco de vidrio",
+        size="250 g",
+        status="sold_out",
+    ),
+    DemoProduct(
+        photo="cuaderno",
+        name="Cuaderno artesanal de bolsillo",
+        price=120,
+        category="Papelería y oficina",
+        subcategory="Cuadernos",
+        quantity=8,
+        description="Cuaderno de cubierta kraft y encuadernación cosida, pensado para apuntes, dibujos y listas.",
+        characteristics="80 hojas sin líneas",
+        size="A6",
+        color="Kraft",
+    ),
+    DemoProduct(
+        photo="vela",
+        name="Vela artesanal de soya",
+        price=165,
+        category="Artesanías y manualidades",
+        subcategory="Velas",
+        quantity=6,
+        description="Vela de cera de soya en un vaso de vidrio sencillo, con un aroma delicado a vainilla.",
+        characteristics="Mecha de algodón · Vaso reutilizable",
+        size="180 g",
+        color="Marfil",
     ),
 )
 
 
-def _get_or_create_demo_catalog(db: Session) -> models.Catalog:
+def _get_or_create_demo_catalog(db: Session) -> models.Catalog | None:
+    # No adoptar ninguna cuenta ni catálogo preexistentes de usuarios reales.
+    db.execute(
+        text("INSERT INTO users (email, password) VALUES (:email, :password) "
+             "ON CONFLICT (email) DO NOTHING"),
+        {"email": DEMO_USER_EMAIL, "password": DEMO_USER_PASSWORD},
+    )
+    user = db.query(models.User).filter_by(email=DEMO_USER_EMAIL).one()
+    if user.password != DEMO_USER_PASSWORD:
+        logger.warning("La identidad reservada de la demo está ocupada. No se sembrarán datos.")
+        return None
+
+    db.execute(
+        text("INSERT INTO catalogs (name, slug, user_id) VALUES (:name, :slug, :user_id) "
+             "ON CONFLICT DO NOTHING"),
+        {
+            "name": "Mercado Colima — Catálogo de muestra",
+            "slug": DEMO_CATALOG_SLUG,
+            "user_id": user.id,
+        },
+    )
+    # Serializar el seed de productos cuando dos instancias arrancan en PostgreSQL.
     catalog = (
         db.query(models.Catalog)
-        .filter(models.Catalog.slug == DEMO_CATALOG_SLUG)
+        .filter_by(slug=DEMO_CATALOG_SLUG, user_id=user.id)
+        .with_for_update()
         .first()
     )
-    if catalog:
-        return catalog
-
-    user = (
-        db.query(models.User)
-        .filter()
-        .first()
-    )
-    if not user:
-        user = models.User()
-        db.add(user)
-        db.flush()
-
-    catalog = models.Catalog(
-        name="Mercado Colima — Catálogo de muestra",
-        slug=DEMO_CATALOG_SLUG,
-        user_id=user.id,
-    )
-    db.add(catalog)
-    db.flush()
+    if not catalog:
+        logger.warning("La URL o cuenta reservada de la demo está ocupada. No se sembrarán datos.")
     return catalog
-
-
-def _demo_image_svg(product: DemoProduct) -> str:
-    name = escape(product.name)
-    category = escape(product.category.upper())
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200">
-<rect width="1200" height="1200" fill="#F5F0E8"/>
-<circle cx="600" cy="500" r="300" fill="{product.accent}" opacity="0.16"/>
-<circle cx="600" cy="500" r="210" fill="{product.accent}" opacity="0.28"/>
-<rect x="130" y="810" width="940" height="230" rx="46" fill="#18201D"/>
-<text x="600" y="875" text-anchor="middle" fill="#F5F0E8" font-family="Arial, sans-serif" font-size="30" font-weight="700" letter-spacing="4">{category}</text>
-<text x="600" y="955" text-anchor="middle" fill="#F5F0E8" font-family="Arial, sans-serif" font-size="45" font-weight="700">{name}</text>
-<text x="600" y="1015" text-anchor="middle" fill="#F5F0E8" font-family="Arial, sans-serif" font-size="26" opacity="0.7">precioinbox.com</text>
-</svg>
-"""
 
 
 def _ensure_demo_image(
@@ -157,51 +178,43 @@ def _ensure_demo_image(
     upload_dir: Path,
     db: Session,
 ) -> None:
-    filename = f"demo-product-{product.public_id}.svg"
+    filename = f"demo-product-{product.public_id}-{definition.photo}.webp"
     upload_dir.mkdir(parents=True, exist_ok=True)
-    (upload_dir / filename).write_text(
-        _demo_image_svg(definition),
-        encoding="utf-8",
-    )
+    copyfile(DEMO_PHOTOS / f"{definition.photo}.webp", upload_dir / filename)
 
-    image = (
-        db.query(models.ProductImage)
-        .filter(
-            models.ProductImage.product_id == product.id,
-            models.ProductImage.filename == filename,
-        )
-        .first()
-    )
-    if not image:
-        db.add(
-            models.ProductImage(
-                product_id=product.id,
-                filename=filename,
-                position=0,
-            )
-        )
+    image = db.query(models.ProductImage).filter_by(
+        product_id=product.id, filename=filename
+    ).first()
+    if image is None:
+        db.add(models.ProductImage(product_id=product.id, filename=filename, position=0))
 
 
 def seed_demo_data(db: Session, product_upload_dir: Path) -> None:
-    """Create or reconcile the public demo catalog without duplicating rows."""
+    """Crear o actualizar exclusivamente el catálogo de demostración."""
     catalog = _get_or_create_demo_catalog(db)
+    if catalog is None:
+        db.rollback()
+        return
 
     categories = {
         c.name: c.id for c in db.query(models.Category).filter_by(active=True)
     }
+    subcategories = {
+        (s.category_id, s.name): s.id
+        for s in db.query(models.Subcategory).filter_by(active=True)
+    }
     for definition in DEMO_PRODUCTS:
         category_id = categories.get(definition.category)
         if category_id is None:
+            logger.warning("Categoría de demo no disponible: %s", definition.category)
             continue
-        product = (
-            db.query(models.Product)
-            .filter(
-                models.Product.catalog_id == catalog.id,
-                models.Product.name == definition.name,
-            )
-            .first()
-        )
+        subcategory_id = subcategories.get((category_id, definition.subcategory))
+        product = db.query(models.Product).filter_by(
+            catalog_id=catalog.id, name=definition.name
+        ).first()
         values = {
+            "category_id": category_id,
+            "subcategory_id": subcategory_id,
             "price": definition.price,
             "quantity": definition.quantity,
             "status": definition.status,
@@ -212,13 +225,8 @@ def seed_demo_data(db: Session, product_upload_dir: Path) -> None:
             "shipping": definition.shipping,
             "whatsapp": None,
         }
-        if not product:
-            product = models.Product(
-                catalog_id=catalog.id,
-                category_id=category_id,
-                name=definition.name,
-                **values,
-            )
+        if product is None:
+            product = models.Product(catalog_id=catalog.id, name=definition.name, **values)
             db.add(product)
             db.flush()
         else:
