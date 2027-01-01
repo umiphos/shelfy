@@ -155,7 +155,7 @@ def _get_or_create_demo_catalog(db: Session) -> models.Catalog | None:
         text("INSERT INTO catalogs (name, slug, user_id) VALUES (:name, :slug, :user_id) "
              "ON CONFLICT DO NOTHING"),
         {
-            "name": "Mercado Colima — Catálogo de muestra",
+            "name": "Demo",
             "slug": DEMO_CATALOG_SLUG,
             "user_id": user.id,
         },
