@@ -56,12 +56,12 @@ def create_catalog(data: CatalogRequest, user_id: int, db: Session) -> models.Ca
             detail="El nombre del catálogo no permite generar una URL válida",
         )
 
+    if base_slug == DEMO_CATALOG_SLUG:
+        raise HTTPException(status_code=400, detail="El nombre Demo está reservado")
+
     slug = base_slug
     counter = 2
-    while (
-        slug == DEMO_CATALOG_SLUG
-        or db.query(models.Catalog).filter(models.Catalog.slug == slug).first()
-    ):
+    while db.query(models.Catalog).filter(models.Catalog.slug == slug).first():
         slug = f"{base_slug}-{counter}"
         counter += 1
 

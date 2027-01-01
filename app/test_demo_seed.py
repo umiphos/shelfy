@@ -40,6 +40,7 @@ def test_demo_seed_is_complete_and_idempotent(tmp_path, demo_db):
     catalog = db.query(models.Catalog).filter_by(slug=DEMO_CATALOG_SLUG).one()
     owner = db.get(models.User, catalog.user_id)
     products = db.query(models.Product).filter_by(catalog_id=catalog.id).all()
+    assert catalog.name == "Demo"
     assert owner.email == DEMO_USER_EMAIL
     assert owner.password == DEMO_USER_PASSWORD
     assert owner.id != real_user.id
@@ -77,15 +78,19 @@ def test_demo_slug_collision_does_not_modify_real_catalog(tmp_path, demo_db):
 
 
 def test_demo_identity_is_reserved(demo_db):
-    email = DEMO_USER_EMAIL.upper()
-    with pytest.raises(HTTPException) as rejected:
-        register_user(RegisterRequest(email=email, password="clave"), demo_db)
-    assert rejected.value.status_code == 400
-    with pytest.raises(HTTPException) as rejected:
-        authenticate_user(LoginRequest(email=email, password=DEMO_USER_PASSWORD), demo_db)
-    assert rejected.value.status_code == 401
+    for email in (DEMO_USER_EMAIL.upper(), "demo", " DEMO "):
+        with pytest.raises(HTTPException) as rejected:
+            register_user(RegisterRequest(email=email, password="clave"), demo_db)
+        assert rejected.value.status_code == 400
+        with pytest.raises(HTTPException) as rejected:
+            authenticate_user(LoginRequest(email=email, password=DEMO_USER_PASSWORD), demo_db)
+        assert rejected.value.status_code == 401
     user = models.User(email="cliente@example.com", password="real")
     demo_db.add(user)
     demo_db.commit()
+    for name in ("Demo", " DEMO ", "Démo", "demo!"):
+        with pytest.raises(HTTPException) as rejected:
+            create_catalog(CatalogRequest(name=name), user.id, demo_db)
+        assert rejected.value.status_code == 400
     catalog = create_catalog(CatalogRequest(name="Demo PrecioInbox"), user.id, demo_db)
-    assert catalog.slug != DEMO_CATALOG_SLUG
+    assert catalog.slug == "demo-precioinbox"
